@@ -3,10 +3,10 @@
    the app opens online. Fonts and icons are cache-first. Offline, everything
    comes from the cache. Bump VERSION when fonts, icons or exercise-pics.js change. */
 const CACHE_PREFIX = "training-";
-const VERSION = CACHE_PREFIX + "v1.5.0";
+const VERSION = CACHE_PREFIX + "v1.6.0";
 const SHELL = [
   "./", "./index.html", "./manifest.webmanifest",
-  "./anek-latin-latin.woff2", "./newsreader-latin.woff2",
+  "./anek-latin-latin.woff2",
   "./exercise-pics.js",
   "./icon-192.png", "./icon-512.png", "./icon-maskable-512.png",
   "./apple-touch-icon.png", "./favicon-32.png"
