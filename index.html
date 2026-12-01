@@ -1565,6 +1565,7 @@ var FIGS = (function(){
     chain.forEach(x=>{ const t = addDays(x,1), st = slot(t), sp = slot(x);
       if (st.type==="long" && isSession(sp) && sp.day==="D4") warn = " The long run now follows Day 4, which the plan avoids.";
       const tn = addDays(t,1), sn = slot(tn); if (st.day==="D4" && sn.type==="long") warn = " The long run now follows Day 4, which the plan avoids."; });
+    if ([0,1,2,3,4,5,6,7].some(i=>legsYday(addDays(d,i)))) warn += " Day 4 now comes the day after Day 2: no weight increases that day.";
     return {n:chain.length, to:addDays(d,1), warn};
   }
   // v1.4: push a session forward one day at a time until it lands on the target day.
@@ -1614,6 +1615,8 @@ var FIGS = (function(){
     if (h!=="" && +h<=6) return "mid";
     return "";
   }
+  // v1.5.2: Day 4 the day after Day 2 (a move took the rest day between them): legs aren’t fresh.
+  const legsYday = d => { const s = slot(d); if (s.type!=="gym" || s.day!=="D4") return false; const p = slot(addDays(d,-1)); return p.type==="gym" && p.day==="D2"; };
   const loadKey = (d,name) => "load-"+key(d)+"-"+encodeURIComponent(name);
   const fmtKg = n => String(Math.round(n*100)/100);
   // v1.4: per-set log. sets-<day>-<exercise> = "kg:reps;kg:reps;…". A blank kg means “same as the set above”.
@@ -1668,7 +1671,7 @@ var FIGS = (function(){
   }
   let uid = 0;
   function liftsHTML(items,d,w,short,dayN,day){
-    const noUp = short || sleepLevel(d)!=="";
+    const noUp = short || sleepLevel(d)!=="" || legsYday(d);
     function row(r,pos){
       const id = "x"+(uid++), k = exKey(d,r[0]), on = Store.get(k);
       // v1.1: the CPR drill’s “2–4 rounds by week” becomes the actual number for this week
@@ -1693,12 +1696,12 @@ var FIGS = (function(){
           let hint = "";
           if (kgable && !LIGHT[w] && info.unit==="reps" && info.hi && li.done.length){
             const reps = li.done.map(x=>+x.r);
-            if (li.done.length>=2 && reps.every(x=>x>=info.hi)) hint = "Every set reached "+info.hi+": go up one step today (the next dumbbell, or one pin).";
+            if (li.done.length>=2 && reps.every(x=>x>=info.hi)) hint = "Every set reached "+info.hi+": go up one step today ("+(/barbell|EZ-bar/i.test(r[0]) ? "add 2.5 kg, 1.25 kg a side" : "the next dumbbell, or one pin")+").";
             else if (reps.some(x=>x<info.lo)) hint = "A set fell short of "+info.lo+": stay at this weight, or drop one step.";
             else hint = "Same weight; aim for one more rep per set.";
           }
           if (stepDown) hint = sd.why;
-          else if (noUp && /go up/.test(hint)) hint = "Short night or short session: same weight today, no increase.";
+          else if (noUp && /go up/.test(hint)) hint = "Short night, short session or Day 2 yesterday: same weight today, no increase.";
           const set1 = (arr[0] && arr[0].kg) || legacy;
           last = '<span class="last aux">Last time, '+nice(li.d).replace(/ /g," ")+': '+sum+(LIGHT[w] && sugg!==null ? ". About 80%: "+fmtKg(sugg)+" kg" : "")+
             (sugg!==null && !set1 ? '<button type="button" class="use" data-useset="'+esc(sk)+'" data-kg="'+fmtKg(sugg)+'" data-n="'+n+'">Use '+fmtKg(sugg)+' kg</button>' : '')+
@@ -2069,6 +2072,7 @@ var FIGS = (function(){
         // A lighter week or a short session is always 2 sets; “Full” can’t override it.
         const forced2 = !!(LIGHT[w] || short), dayN = (forced2 || Store.val("nset-"+key(d))==="2") ? 2 : 0;
         lede = s.run ? "Lift first, then the run. Or run first if it stays easy and under 30 minutes." : "One session, done in under 70 minutes with full rests.";
+        if (legsYday(d)){ tags.push('<li class="short">Day 2 was yesterday</li>'); lede += " Day 2 was yesterday, so your legs aren’t fresh: same weights as last time, no increases."; }
         const food = foodSteps(d,gt);
         flow.push(step("c-note","Last night’s sleep","sets today’s mode",sleepHTML(d,s,short)));
         flow.push(food.pre);
