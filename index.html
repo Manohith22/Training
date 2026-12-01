@@ -774,7 +774,7 @@ body.seqing .toast{bottom:calc(var(--bar-h) + 150px + env(safe-area-inset-bottom
   /* =====================================================================
      PROGRAM DATA: copied verbatim from the original artifact (source of truth)
      ===================================================================== */
-  const APP_VERSION = "1.5.1";
+  const APP_VERSION = "1.5.2";
   // v1.3: the whole program can start N whole weeks later. Every date below is written for the
   // original 10 Nov start and moved by SHIFT weeks; nothing else in the page uses a fixed date.
   const SHIFT_KEY = "training-start-shift", SHIFT_MAX = 26;
@@ -1648,14 +1648,16 @@ var FIGS = (function(){
     return done.map(x=>x.r).join(", ")+" "+unit;
   }
   // The most recent earlier day this exercise was logged, from sets or an older single weight.
+  // v1.5.2: only days with the same swap state count, so a machine’s kg is never suggested for dumbbells.
   function lastInfo(name,d){
-    const enc = "-"+encodeURIComponent(name), cut = key(d), m = Store.entries();
+    const enc = "-"+encodeURIComponent(name), cut = key(d), m = Store.entries(), sw = Store.val("swap-"+cut+enc)==="1";
     let dk = null;
     for (const k in m){
       const p = k.slice(0,5);
       if ((p!=="sets-" && p!=="load-") || k.length!==15+enc.length || k.slice(15)!==enc || m[k][0]==="") continue;
       const day = k.slice(5,15);
       if (p==="sets-" && !parseSets(m[k][0]).some(x=>x.r!=="" || x.kg!=="")) continue;
+      if ((Store.val("swap-"+day+enc)==="1") !== sw) continue;
       if (day < cut && (!dk || day > dk)) dk = day;
     }
     if (!dk) return null;
@@ -1804,6 +1806,16 @@ var FIGS = (function(){
     const v = Store.val(k);
     return '<p class="tg">'+label+'</p><div class="chips" role="group" aria-label="'+label+'">'+opts.map(o=>'<button type="button" data-v="'+k+'" data-val="'+o[0]+'"'+(extra||'')+' aria-pressed="'+(v===o[0])+'">'+o[1]+'</button>').join("")+'</div>';
   }
+  // v1.5.2: the most recent earlier day with pain logged, if it was 4 or more and within 10 days.
+  function lastPain(d){
+    const m = Store.entries(), cut = key(d); let best = null;
+    for (const k in m){
+      const x = /^sess-(\d{4}-\d{2}-\d{2})-pain$/.exec(k);
+      if (x && m[k][0]!=="" && x[1] < cut && (!best || x[1] > best)) best = x[1];
+    }
+    if (!best || dn(d)-dn(fromKey(best)) > 10 || +Store.val("sess-"+best+"-pain") < 4) return null;
+    return {d:fromKey(best), p:Store.val("sess-"+best+"-pain"), where:Store.val("sess-"+best+"-where"), type:Store.val("sess-"+best+"-ptype")};
+  }
   function painRuleHTML(d){
     const w = Store.val(sessKey(d,"where")), t = Store.val(sessKey(d,"ptype"));
     if (!t) return '<p class="movenote">Pick what it’s like to see what to do.</p>';
@@ -1874,7 +1886,7 @@ var FIGS = (function(){
   // v1.2: the log line reports only what was actually recorded. Nothing is assumed: no default “done”, no default pain.
   let logBase = "", logFields = [], logEx = [], logRetest = false, logTicks = [], logSess = false, logDay = null, logKind = "", logCool = false;
   let logSwaps = [], logRun = "", logBody = false;
-  const pace = (mins,km) => { const p = (+mins)/(+km); if (!isFinite(p) || p<=0 || !+mins) return ""; let mm = Math.floor(p), ss = Math.round((p-mm)*60); if (ss===60){ mm++; ss = 0; } return mm+":"+pad(ss)+" /km"; };
+  const pace = (mins,km) => { const p = (+mins)/(+km); if (!isFinite(p) || p<=0 || !+mins) return ""; let mm = Math.floor(p), ss = Math.round((p-mm)*60); if (ss===60){ mm++; ss = 0; } return mm+":"+pad(ss)+" /km"+(p<3 || p>15 ? " (check time and km)" : ""); };
   function fullLog(){
     if (!logBase) return "";
     const d = logDay, k = key(d), done = Store.get("done-"+k), skipped = Store.val("skip-"+k)==="1";
@@ -2046,6 +2058,11 @@ var FIGS = (function(){
       tags.push("<li>Steps "+stepsFloor+"+</li>");
       if (isSession(s)) tags.push(clockTag(d));
       if (weekOneMorning){ flow.push(morningsStep(d)); logBody = true; }
+      // v1.5.2: pain of 4+ at the last session shows at the top of the next one.
+      const lp = isSession(s) ? lastPain(d) : null;
+      if (lp) flow.unshift(step("c-note","Pain last session",lp.p+"/10 on "+nice(lp.d),
+        "<p>"+([lp.where && optLabel(PAIN_WHERE,lp.where), lp.type && optLabel(PAIN_TYPE,lp.type).toLowerCase()].filter(Boolean).join(": ") || "Where and what it was like weren’t logged")+
+        ". Check it during the warm-up.</p>"+(lp.type ? '<p class="rule" style="--c:'+PAIN_RULE[lp.type][0]+'"><b>What to do:</b> '+PAIN_RULE[lp.type][1]+'</p>' : '')));
 
       if (s.type==="gym"){
         const L0 = L[s.day], items = s.plus ? L0.items.concat([Object.assign({note:"Added in a 3-day week. Back to back, then rest"},D2_PLUS)]) : L0.items;
@@ -2142,6 +2159,12 @@ var FIGS = (function(){
       }
     }
 
+    // v1.5.2: the mobility baseline is on a rest day; if a moved session took that day, offer it on later days until the first retest.
+    const mobD = fromKey(MOB_DAY);
+    if (n>dn(mobD) && n<dn(fromKey(shKey(2026,11,6))) && !T_MOB.some(id=>Store.val(testKey(mobD,id)))){
+      T_MOB.forEach(id=>logFields.push([mobD,id]));
+      flow.push(step("c-note aux","Mobility tests, missed in week 1","5 min, any time today","<p>Your flexibility baseline. Note each one; the retest compares against these.</p>"+fieldsHTML(mobD,T_MOB)));
+    }
     $("dayTitle").textContent = title;
     $("kind").textContent = kind;
     $("lede").textContent = lede;
@@ -2341,7 +2364,8 @@ var FIGS = (function(){
       const kgs = done.map(x=>parseFloat(x.kg)).filter(isFinite);
       if (!kgs.length && lv) kgs.push(parseFloat(lv));
       const txt = done.length ? setsText(done,unit,kgable) : lv ? lv+" kg, sets not logged" : "";
-      return {day, txt:txt+(Store.val("swap-"+day+enc)==="1" ? " (swap)" : ""), top:kgs.length ? Math.max.apply(null,kgs) : null, reps:done.reduce((t,x)=>t+(+x.r||0),0)};
+      const sw = Store.val("swap-"+day+enc)==="1";
+      return {day, txt:txt+(sw ? " (swap)" : ""), top:(kgs.length && !sw) ? Math.max.apply(null,kgs) : null, reps:done.reduce((t,x)=>t+(+x.r||0),0)};
     }).filter(x=>x.txt);
   }
   function renderProgress(){
